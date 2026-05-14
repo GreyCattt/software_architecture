@@ -1,7 +1,7 @@
 ﻿using System;
 using DeviceSimulator.Enums;
+using DeviceSimulator.Models.Factories;
 using DeviceSimulator.Models.Devices;
-using DeviceSimulator.Models.Hardware;
 using DeviceSimulator.Models.Power;
 using DeviceSimulator.Models.Software;
 using DeviceSimulator.Models.Operations;
@@ -19,10 +19,9 @@ namespace DeviceSimulator
             {
                 Console.WriteLine("Оберіть режим запуску:");
                 Console.WriteLine("1 - Ввести дані вручну");
-                Console.WriteLine("2 - Задати тестові значення (демо)");
                 Console.WriteLine("0 - Вихід");
 
-                int mode = ReadInt("Ваш вибір: ", 0, 2);
+                int mode = ReadInt("Ваш вибір: ", 0, 1);
                 Console.WriteLine();
 
                 if (mode == 0)
@@ -31,14 +30,7 @@ namespace DeviceSimulator
                     return;
                 }
 
-                if (mode == 1)
-                {
-                    RunManualMode();
-                }
-                else
-                {
-                    RunDemoMode();
-                }
+                RunManualMode();
 
                 Console.WriteLine("\nНатисніть Enter, щоб повернутись до головного меню...");
                 Console.ReadLine();
@@ -54,48 +46,64 @@ namespace DeviceSimulator
             bool mainsActive = ReadYesNo("Електромережа активна? (y/n): ");
             int batteryChoice = ReadInt("Тип батареї смартфона (1 - Phone, 2 - HighCapacity): ", 1, 2);
             var batteryType = batteryChoice == 1 ? BatteryType.Phone : BatteryType.HighCapacity;
+            int ramGb = ReadInt("Вкажіть обсяг ОЗП для ПК (GB): ", int.MinValue, int.MaxValue);
+
+            if (ramGb <= 0)
+            {
+                Console.WriteLine("ПК не буде створено: обсяг ОЗП має бути більшим за 0.");
+                return;
+            }
 
             var cityPower = new MainsPower(mainsActive);
             var phoneBattery = new Battery(batteryType);
-            var pc = new DesktopComputer(cityPower);
-            var phone = new Smartphone(phoneBattery);
+            bool addGraphicsCard = ReadYesNo("Додати відеокарту RTX 4090 до ПК? (y/n): ");
+            bool pcNetwork = ReadYesNo("Підключити ПК до мережі? (y/n): ");
+            bool pcAudio = ReadYesNo("Підключити гарнітуру до ПК? (y/n): ");
+            bool phoneNetwork = ReadYesNo("Підключити смартфон до мережі? (y/n): ");
+            bool phoneAudio = ReadYesNo("Підключити гарнітуру до смартфона? (y/n): ");
+
+            var pc = DeviceFactory.CreateDesktopComputer(
+                cityPower,
+                addGraphicsCard: addGraphicsCard,
+                memoryLabel: $"{ramGb}GB DDR5",
+                connectNetwork: pcNetwork,
+                connectAudio: pcAudio);
+
+            var phone = DeviceFactory.CreateSmartphone(
+                phoneBattery,
+                connectNetwork: phoneNetwork,
+                connectHeadphones: phoneAudio);
 
             SubscribeToDeviceEvents(pc);
             SubscribeToDeviceEvents(phone);
 
-            if (ReadYesNo("Додати відеокарту RTX 4090 до ПК? (y/n): "))
+            bool downloadWord = ReadYesNo("Завантажити MS Word на ПК? (y/n): ");
+            if (downloadWord)
             {
-                pc.AttachHardware(new VideoCard("RTX 4090"));
+                pc.InstallSoftware(new Software("MS Word", isIntensive: false, requiresNetwork: false, requiresAudio: false));
             }
 
-            string ramLabel = ReadText("Вкажіть ОЗП для ПК (порожньо = пропустити): ");
-            if (!string.IsNullOrWhiteSpace(ramLabel))
+            bool downloadVideo = ReadYesNo("Завантажити YouTube на ПК і смартфон? (y/n): ");
+            if (downloadVideo)
             {
-                pc.AttachHardware(new Memory(ramLabel));
+                var videoSoftware = new Software("YouTube", isIntensive: true, requiresNetwork: true, requiresAudio: true);
+                pc.InstallSoftware(videoSoftware);
+                phone.InstallSoftware(videoSoftware);
             }
 
-            if (ReadYesNo("Підключити ПК до мережі? (y/n): "))
+            bool downloadGame = ReadYesNo("Завантажити Cyberpunk на ПК? (y/n): ");
+            if (downloadGame)
             {
-                pc.ConnectNetwork();
-            }
+                if (!addGraphicsCard)
+                {
+                    Console.WriteLine("Попередження: відеокарту не додано. Гру можна завантажити, але запустити її не вийде.");
+                }
 
-            if (ReadYesNo("Підключити гарнітуру до ПК? (y/n): "))
-            {
-                pc.ConnectAudio(new Headset());
-            }
-
-            if (ReadYesNo("Підключити смартфон до мережі? (y/n): "))
-            {
-                phone.ConnectNetwork();
-            }
-
-            if (ReadYesNo("Підключити гарнітуру до смартфона? (y/n): "))
-            {
-                phone.ConnectHeadphones(new Headset());
+                pc.InstallSoftware(new Software("Cyberpunk", isIntensive: true, requiresNetwork: false, requiresAudio: true));
             }
 
             var workOp = new WorkOperation();
-            var gameOp = new GameOperation();
+            var gameOp = new GameOperation("Cyberpunk", "RTX 4090");
             var videoOp = new VideoOperation();
 
             while (true)
@@ -182,71 +190,6 @@ namespace DeviceSimulator
                     Console.WriteLine("Операцію не виконано. Перевірте умови (живлення/мережа/аудіо/обладнання). ");
                 }
             }
-        }
-
-        private static void RunDemoMode()
-        {
-            Console.WriteLine("--- Демо: тестові значення ---");
-
-            var cityPower = new MainsPower(isActive: true);
-            var phoneBattery = new Battery(BatteryType.Phone);
-            var pc = new DesktopComputer(cityPower);
-            var phone = new Smartphone(phoneBattery);
-
-            SubscribeToDeviceEvents(pc);
-            SubscribeToDeviceEvents(phone);
-
-            pc.AttachHardware(new VideoCard("RTX 4090"));
-            pc.AttachHardware(new Memory("32GB DDR5"));
-
-            pc.InstallSoftware(new Software("MS Word", isIntensive: false, requiresNetwork: false, requiresAudio: false));
-            pc.InstallSoftware(new Software("YouTube", isIntensive: true, requiresNetwork: true, requiresAudio: true));
-            pc.InstallSoftware(new Software("Cyberpunk", isIntensive: true, requiresNetwork: false, requiresAudio: true));
-            phone.InstallSoftware(new Software("YouTube", isIntensive: true, requiresNetwork: true, requiresAudio: true));
-
-            Console.WriteLine("\n--- Сценарій 1: Робота на ПК без необхідних умов ---");
-            pc.ExecuteSoftware("MS Word", 2);
-            pc.ExecuteSoftware("YouTube", 1);
-
-            pc.ConnectNetwork();
-            pc.ConnectAudio(new Headset());
-            pc.ExecuteSoftware("YouTube", 1);
-
-            Console.WriteLine("\n--- Сценарій 2: Відключення електроенергії ---");
-            pc.ExecuteSoftware("Cyberpunk", 1);
-            Console.WriteLine("-> Зникає напруга в мережі...");
-            cityPower.SetPowerState(false);
-            pc.ExecuteSoftware("MS Word", 1);
-
-            Console.WriteLine("\n--- Сценарій 3: Робота смартфона від батареї ---");
-            phone.ConnectNetwork();
-            phone.ExecuteSoftware("YouTube", 5);
-            phone.ExecuteSoftware("YouTube", 15);
-
-            Console.WriteLine("\n--- Сценарій 4: Демонстрація управління компонентами ---");
-            var pc2 = new DesktopComputer(new MainsPower(true));
-            Console.WriteLine($"\n[{pc2.DeviceName}] Встановлене обладнання:");
-            foreach (var hw in pc2.GetAttachedHardware())
-            {
-                Console.WriteLine($"  - {hw}");
-            }
-
-            pc2.AttachHardware(new VideoCard("RTX 4090"));
-            pc2.AttachHardware(new Memory("64GB DDR5"));
-            Console.WriteLine($"\n[{pc2.DeviceName}] Оновлене обладнання:");
-            foreach (var hw in pc2.GetAttachedHardware())
-            {
-                Console.WriteLine($"  - {hw}");
-            }
-
-            pc2.InstallSoftware(new Software("Photoshop", isIntensive: true, requiresNetwork: false, requiresAudio: false));
-            Console.WriteLine($"\n[{pc2.DeviceName}] Встановлене програмне забезпечення:");
-            foreach (var sw in pc2.GetInstalledSoftware())
-            {
-                Console.WriteLine($"  - {sw}");
-            }
-
-            Console.WriteLine("\n=== Кінець демо ===");
         }
 
         private static void SubscribeToDeviceEvents(Device device)
